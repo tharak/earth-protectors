@@ -31,14 +31,15 @@ and with it comes a bar that fills as you fight. When it is full, you have a fin
 
 | Suit | Gift | Signal weapon | Finishing move |
 |---|---|---|---|
-| Caution | more time for a perfect parry | Warning Lance: the longest reach | Final Warning: a sign the size of a house comes down |
-| Go | quicker, and dodges go further | Fast Lanes: two blades, twice the pace | Right of Way: through them and out on the other side |
-| Stop | blocking costs half the balance | Stop Hammer: breaks any stance | Full Stop: time stops, the hammer does not |
-| Detour | slip past a blow and they stumble on | Ring Road: throw it, and it comes back | Roundabout: drags them round, then lets go |
+| Caution Lynx | more time for a perfect parry | Warning Lance: the longest reach | Final Warning: a sign the size of a house comes down |
+| Go Falcon | quicker, and dodges go further | Fast Lanes: two blades, twice the pace | Right of Way: through them and out on the other side |
+| Stop Bull | blocking costs half the balance | Stop Hammer: breaks any stance | Full Stop: time stops, the hammer does not |
+| Detour Shark | slip past a blow and they stumble on | Ring Road: throw it, and it comes back | Roundabout: drags them round, then lets go |
 
-The suits are masked heroes in the manner of tokusatsu, each designed after a road sign, whose outline is the crest on the
-helmet. What they carry before that is road-crew kit: one thing for the hands and one gun. Between nights you buy and improve
-both, buy gadgets and suits, build up the depot, and hire up to two people to come along and take on their own opponents.
+The suits are masked heroes in the manner of tokusatsu. Each is a road sign and an animal: the sign is on the chest and
+becomes the weapon, the animal's head is the helmet. What they carry before that is road-crew kit: one thing for the hands
+and one gun. Between nights you buy and improve both, buy gadgets and suits, build up the depot, and hire up to two people
+to come along and take on their own opponents.
 
 ## The world
 
@@ -79,7 +80,7 @@ set to "GitHub Actions".
 
 - `src/hunt.js` one night, with no drawing or browser code; `src/city.js` walls, sight and finding the way; `src/bot.js` plays hired hands and the measurements
 - `src/campaign.js` the war, the depot and the crew; `src/data.js` every number and name; `src/areas.js` the districts
-- `src/stage.js` streets, sky, light, camera; `src/actors.js` suits, weapons, creatures, lift, and how they all move; `src/fx.js` effects; `src/worldmap.js`, `src/hud.js`, `src/audio.js`, `src/input.js`, `src/main.js`
+- `src/stage.js` streets, sky, light, camera; `src/actors.js` suits, `src/helmets.js` their animal heads, weapons, creatures, lift, and how they all move; `src/fx.js` effects; `src/worldmap.js`, `src/hud.js`, `src/audio.js`, `src/input.js`, `src/main.js`
 - `tools/fetch_maps.py` cuts the districts out of open map data; `tools/make_world.py` cuts the world into areas
 
 To move a district or add one, change `tools/areas.json` and `src/areas.js` (same order), then run the two Python tools.

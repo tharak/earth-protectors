@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { HERMITS, SUITS } from './data.js';
 import { TAU, clamp } from './util.js';
+import { helmet } from './helmets.js';
 import { poleShape } from './stage.js';
 
 const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.45, ...o });
@@ -95,14 +96,9 @@ export class Hero {
     add(new THREE.BoxGeometry(0.1, 0.09, 0.62), white, this.chest, 0.3, 0.42, 0); // the reflective band
     add(plate(kind, 0.06, 0.3), light, this.chest, 0.4, 0.5, 0, 0, Math.PI / 2, 0);
     add(new THREE.CylinderGeometry(0.27, 0.27, 0.1, 8), white, this.chest, 0, 0.03, 0); add(plate(kind, 0.08, 0.24), main, this.chest, 0.28, 0.03, 0, 0, Math.PI / 2, 0);
-    this.arms = [-1, 1].map((s) => { const g = limb(this.chest, 0, 0.56, s * 0.42); add(new THREE.SphereGeometry(0.21, 10, 6, 0, TAU, 0, 1.7), main, g, 0, 0.02, s * 0.04); add(new THREE.CapsuleGeometry(0.1, 0.26, 3, 8), dark, g, 0, -0.2, 0); const fore = limb(g, 0, -0.38, 0); add(new THREE.CapsuleGeometry(0.115, 0.2, 3, 8), main, fore, 0, -0.12, 0); add(new THREE.SphereGeometry(0.11, 8, 6), white, fore, 0, -0.3, 0); const fist = limb(fore, 0, -0.3, 0); return { g, fore, fist }; });
+    this.arms = [-1, 1].map((s) => { const g = limb(this.chest, 0, 0.56, s * 0.42); add(new THREE.SphereGeometry(0.18, 18, 10, 0, TAU, 0, 1.7), main, g, 0, 0.02, s * 0.04); add(new THREE.CapsuleGeometry(0.1, 0.26, 3, 8), dark, g, 0, -0.2, 0); const fore = limb(g, 0, -0.38, 0); add(new THREE.CapsuleGeometry(0.115, 0.2, 3, 8), main, fore, 0, -0.12, 0); add(new THREE.SphereGeometry(0.11, 8, 6), white, fore, 0, -0.3, 0); const fist = limb(fore, 0, -0.3, 0); return { g, fore, fist }; });
     this.head = limb(this.chest, 0.02, 0.84, 0);
-    add(new THREE.SphereGeometry(0.27, 16, 12), main, this.head, 0, 0.06, 0).scale.set(1, 1.08, 0.94);
-    add(new THREE.BoxGeometry(0.2, 0.17, 0.42), std('#0d0e14', { roughness: 0.08, metalness: 0.7 }), this.head, 0.16, 0.08, 0); // the visor
-    add(new THREE.BoxGeometry(0.04, 0.05, 0.38), lamp(kind === 'caution' ? '#ffffff' : '#ffe27a'), this.head, 0.265, 0.09, 0);
-    add(new THREE.BoxGeometry(0.16, 0.12, 0.24), white, this.head, 0.17, -0.12, 0);
-    const crest = this.crest = limb(this.head, -0.1, 0.34, 0);
-    add(plate(kind, 0.05, 0.86), white, crest, 0, 0.1, 0, 0, Math.PI / 2, 0); add(plate(kind, 0.08, 0.66), main, crest, 0, 0.1, 0, 0, Math.PI / 2, 0);
+    this.coat = helmet(kind, this.head, main);
     this.tool = null; this.held = new THREE.Group(); this.arms[1].fist.add(this.held); this.off = new THREE.Group(); this.arms[0].fist.add(this.off); this.pistol = new THREE.Group(); this.arms[0].fist.add(this.pistol); this.pistol.rotation.z = -Math.PI / 2; this.now = {};
     // the scarf
     this.N = 9; this.knots = Array.from({ length: this.N }, () => new THREE.Vector3()); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.N * 6), 3)); const ix = []; for (let i = 0; i < this.N - 1; i++) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); g.setIndex(ix);
@@ -117,7 +113,7 @@ export class Hero {
   /** s: { x, z, yaw, vx, vz, state, act, guard, fight, posing, k, close, tool, gun } */
   update(dt, s) {
     this.t += dt; const v = Math.hypot(s.vx, s.vz), go = clamp(v / 6, 0, 1.25), dir = Math.atan2(s.vz, s.vx) - s.yaw, ahead = v > 0.4 ? Math.cos(dir) : 1, aside = v > 0.4 ? Math.sin(dir) : 0; this.walk += dt * v * 1.5 * (ahead < -0.25 ? -1 : 1);
-    this.crest.rotation.z = 0.24; this.root.position.set(s.x, 0, s.z); this.root.rotation.y = -s.yaw; this.hold(s.tool, s.gun); this.pistol.visible = s.act?.kind === 'shoot'; this.held.visible = !s.bare; this.off.visible = !s.bare;
+    this.root.position.set(s.x, 0, s.z); this.root.rotation.y = -s.yaw; this.hold(s.tool, s.gun); this.pistol.visible = s.act?.kind === 'shoot'; this.held.visible = !s.bare; this.off.visible = !s.bare;
     let pose = this.blade ? ARMED : STAND, rate = 13, spin = 0, step = true; const a = s.act;
     if (s.state === 'down' || s.state === 'gone') { pose = HERO.fallen; rate = 9; step = false; }
     else if (s.posing) { pose = HERO[s.posing]; rate = s.k > 0.98 ? 40 : 16; step = false; }

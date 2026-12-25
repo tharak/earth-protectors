@@ -2,15 +2,15 @@
 
 export const HUNT = { time: 300, lastCall: 45, afterSave: 50, liftWait: 13, board: 3.5, half: 150 };
 
-/** The Signals. Each suit is a road sign: the helmet has the sign's outline, and so does the weapon that comes to it. */
+/** The Signals. Each suit is a road sign and an animal: the sign is on the chest and is the weapon that comes to it, the animal is the helmet. */
 export const SUITS = {
-  caution: { name: 'Caution', price: 0, color: '#ffc21a', dark: '#2a2622', hp: 110, speed: 6.6,
+  caution: { name: 'Caution Lynx', price: 0, color: '#ffc21a', dark: '#2a2622', hp: 110, speed: 6.6,
     gift: 'Sees it coming: the moment for a perfect parry lasts half as long again.', finisher: 'Final Warning', move: 'The lance goes in, and a sign the size of a house comes down on it.' },
-  go: { name: 'Go', price: 900, color: '#12b76a', dark: '#12302a', hp: 95, speed: 7.4, quick: 1.12,
+  go: { name: 'Go Falcon', price: 900, color: '#12b76a', dark: '#12302a', hp: 95, speed: 7.4, quick: 1.12,
     gift: 'Everything is a little quicker, and a dodge goes further.', finisher: 'Right of Way', move: 'Through them and out on the other side before they notice.' },
-  stop: { name: 'Stop', price: 1100, color: '#e5282f', dark: '#33181b', hp: 150, speed: 6.1,
+  stop: { name: 'Stop Bull', price: 1100, color: '#e5282f', dark: '#33181b', hp: 150, speed: 6.1,
     gift: 'Blocking costs half the balance.', finisher: 'Full Stop', move: 'Time stops. The hammer does not.' },
-  detour: { name: 'Detour', price: 1300, color: '#2b7bff', dark: '#15233f', hp: 110, speed: 6.8,
+  detour: { name: 'Detour Shark', price: 1300, color: '#2b7bff', dark: '#15233f', hp: 110, speed: 6.8,
     gift: 'Slip past a blow at the last moment and they stumble on without you.', finisher: 'Roundabout', move: 'The ring drags them round and round, then lets go all at once.' },
 };
 
