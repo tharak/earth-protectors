@@ -1,0 +1,273 @@
+// The district as a model you look down into: streets, houses, lamps, weather, light and the camera.
+import * as THREE from 'three';
+import { HUNT } from './data.js';
+import { clamp, lerp, rng } from './util.js';
+
+const SPAN = 430;              // metres of city in the map files
+const flat = (h) => (h < 9 ? h : 9 + (h - 9) * 0.28); // towers are pressed down so that you can look over them
+export const shown = (h) => Math.min(23, flat(h));
+
+/** Walls and trees give way where they would hide a street near the player. */
+export const cutaway = { uFree: { value: null }, uFocus: { value: new THREE.Vector2() }, uEye: { value: new THREE.Vector3() }, uLit: { value: 0.3 }, uTime: { value: 0 }, uCut: { value: 1 } };
+export function cut(mat, radius, extra) {
+  mat.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, cutaway, { uRadius: { value: radius } });
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vAt;${extra?.vertexHead || ''}`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vec4 at4 = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          at4 = instanceMatrix * at4;
+        #endif
+        vAt = (modelMatrix * at4).xyz;${extra?.vertex || ''}`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vAt; uniform sampler2D uFree; uniform vec2 uFocus; uniform vec3 uEye; uniform float uRadius, uLit, uTime, uCut;
+        float speck(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }${extra?.head || ''}`)
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+        if (vAt.y > 1.1 && uCut > 0.02) {
+          // what lies behind this point, at the height of feet, heads and the tallest of them
+          float hide = 0.0;
+          for (int i = 0; i < 3; i++) {
+            float y = i == 0 ? 0.9 : i == 1 ? 2.6 : 5.0; if (y > vAt.y - 0.1) break;
+            vec2 g = uEye.xz + (vAt.xz - uEye.xz) * (uEye.y - y) / max(uEye.y - vAt.y, 0.5);
+            hide = max(hide, smoothstep(0.1, 0.7, texture2D(uFree, g / 304.0 + 0.5).r * 8.0) * smoothstep(uRadius, uRadius * 0.72, distance(g, uFocus)) * uCut);
+          }
+          if (hide > speck(gl_FragCoord.xy) * 0.98 + 0.01) discard;
+        }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${extra?.color || ''}`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${extra?.glow || ''}`);
+  };
+  return mat;
+}
+
+const WINDOWS = {
+  vertexHead: 'attribute vec4 wall; varying vec4 vWall;', vertex: 'vWall = wall;',
+  head: `varying vec4 vWall; vec3 paneGlow;
+    float rnd(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`,
+  color: `paneGlow = vec3(0.0);
+    if (vWall.w >= 0.0) {
+      float id = floor(vWall.w + 0.5), up = vWall.y, rim = step(vWall.z - 0.45, up);
+      diffuseColor.rgb *= mix(0.62, 1.0, smoothstep(0.0, 6.0, up)) * (1.0 + rim * 0.25);
+      if (up < 3.0 && vWall.z > 5.0) {
+        vec2 c = vec2(vWall.x / 4.4, up / 3.0), f = fract(c); float n = rnd(vec2(floor(c.x), id));
+        float pane = step(0.08, f.x) * step(f.x, 0.92) * step(0.1, f.y) * step(f.y, 0.78), sign = step(0.08, f.x) * step(f.x, 0.92) * step(0.82, f.y) * step(f.y, 0.97);
+        float on = step(n, uLit * 0.95);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.06, 0.08), pane * 0.85);
+        vec3 hue = n < 0.25 ? vec3(1.0, 0.42, 0.3) : n < 0.5 ? vec3(1.0, 0.8, 0.45) : n < 0.7 ? vec3(0.45, 0.8, 1.0) : vec3(1.0, 0.6, 0.85);
+        paneGlow = on * (pane * vec3(1.0, 0.78, 0.5) * 0.55 + sign * hue * 1.5);
+      } else if (rim < 0.5) {
+        vec2 c = vec2(vWall.x / 2.5, (up - 3.0) / 2.7), f = fract(c); float n = rnd(floor(c) + id * 7.0);
+        float pane = step(0.24, f.x) * step(f.x, 0.76) * step(0.22, f.y) * step(f.y, 0.8);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.1, 0.12, 0.17), pane * 0.8);
+        paneGlow = pane * step(n, uLit * 0.42) * mix(vec3(1.0, 0.7, 0.36), vec3(0.75, 0.88, 1.0), step(0.8, fract(n * 17.0))) * 0.9;
+      }
+    } else { // roofs: rows of tiles or felt, kept dim so that the street stands out
+      vec2 q = vAt.xz; float row = fract(q.x * 0.35 + q.y * 0.62), n = rnd(floor(vec2(q.x * 0.62 - q.y * 0.35, q.x * 0.35 + q.y * 0.62)));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.33))), 0.3) * (0.5 + n * 0.09 - smoothstep(0.86, 1.0, row) * 0.1);
+    }`,
+  glow: 'totalEmissiveRadiance += paneGlow;',
+};
+
+const area2 = (p) => { let s = 0; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) s += p[j] * p[i + 1] - p[i] * p[j + 1]; return s; };
+
+function houses(json, look) {
+  const pos = [], nor = [], col = [], wall = [], idx = [], line = [], tops = [], c = new THREE.Color(), walls = look.walls.map((q) => new THREE.Color(q)), roofs = look.roofs.map((q) => new THREE.Color(q));
+  const put = (x, y, z, nx, ny, nz, a, b, h, s) => { pos.push(x, y, z); nor.push(nx, ny, nz); col.push(c.r, c.g, c.b); wall.push(a, b, h, s); return pos.length / 3 - 1; };
+  json.b.forEach(([tall, ...rings], n) => {
+    const r = rng(n * 77 + 5), h = Math.max(2.6, shown(tall / 10)), seed = 1 + Math.floor(r() * 90), w = walls[Math.floor(r() * walls.length)], shade = 0.86 + r() * 0.24;
+    rings.forEach((p, k) => {
+      const s = (area2(p) > 0 ? 1 : -1) * (k ? -1 : 1); let along = 0;
+      for (let j = p.length - 2, i = 0; i < p.length; j = i, i += 2) {
+        const x0 = p[j] / 10, z0 = p[j + 1] / 10, x1 = p[i] / 10, z1 = p[i + 1] / 10, l = Math.hypot(x1 - x0, z1 - z0); if (l < 0.05) continue;
+        const nx = s * (z1 - z0) / l, nz = -s * (x1 - x0) / l;
+        c.copy(w).multiplyScalar(shade);
+        const a = put(x0, 0, z0, nx, 0, nz, along, 0, h, seed), b = put(x1, 0, z1, nx, 0, nz, along + l, 0, h, seed), d = put(x1, h, z1, nx, 0, nz, along + l, h, h, seed), e = put(x0, h, z0, nx, 0, nz, along, h, h, seed);
+        if (s > 0) idx.push(a, e, d, a, d, b); else idx.push(a, d, e, a, b, d);
+        line.push(x0, h + 0.03, z0, x1, h + 0.03, z1); along += l;
+      }
+    });
+    const flatten = (p) => { const o = []; for (let i = 0; i < p.length; i += 2) o.push(new THREE.Vector2(p[i] / 10, p[i + 1] / 10)); return o; };
+    const outer = flatten(rings[0]), holes = rings.slice(1).map(flatten);
+    if (THREE.ShapeUtils.isClockWise(outer)) outer.reverse(); holes.forEach((q) => { if (!THREE.ShapeUtils.isClockWise(q)) q.reverse(); });
+    c.copy(roofs[Math.floor(r() * roofs.length)]).multiplyScalar(0.85 + r() * 0.3);
+    const base = pos.length / 3; for (const v of [outer, ...holes].flat()) put(v.x, h, v.y, 0, 1, 0, 0, 0, 0, -1);
+    for (const [a, b, d] of THREE.ShapeUtils.triangulateShape(outer, holes)) idx.push(base + a, base + d, base + b);
+    // tanks and boxes on the larger roofs
+    let lo = [1e9, 1e9], hi = [-1e9, -1e9]; for (const v of outer) { lo = [Math.min(lo[0], v.x), Math.min(lo[1], v.y)]; hi = [Math.max(hi[0], v.x), Math.max(hi[1], v.y)]; }
+    const size = (hi[0] - lo[0]) * (hi[1] - lo[1]);
+    for (let i = 0; i < Math.min(5, size / 180); i++) { const x = r.range(lo[0], hi[0]), z = r.range(lo[1], hi[1]); if (depth(outer, holes, x, z) > 1.8) tops.push([x, h, z, 0.8 + r() * 1.6, 0.6 + r() * 1.3, 0.8 + r() * 1.6, r() * 3]); }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('wall', new THREE.Float32BufferAttribute(wall, 4)); g.setIndex(idx);
+  const l = new THREE.BufferGeometry(); l.setAttribute('position', new THREE.Float32BufferAttribute(line, 3));
+  return { g, l, tops };
+}
+/** Metres from the edge when inside the outline, else less than zero. */
+function depth(outer, holes, x, z) {
+  let inside = false, near = 1e9;
+  for (const p of [outer, ...holes]) for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+    const a = p[i], b = p[j]; if ((a.y > z) !== (b.y > z) && x < (b.x - a.x) * (z - a.y) / (b.y - a.y) + a.x) inside = !inside;
+    const dx = b.x - a.x, dy = b.y - a.y, t = clamp(((x - a.x) * dx + (z - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1); near = Math.min(near, Math.hypot(a.x + dx * t - x, a.y + dy * t - z));
+  }
+  return inside ? near : -near;
+}
+
+/** Paints the ground: paving, grass, water, asphalt with its markings. Also used, small, for the radar and the map screen. */
+export function paintGround(json, size, style) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = size;
+  const g = cv.getContext('2d'), k = size / SPAN, X = (v) => (v / 10 + SPAN / 2) * k;
+  const path = (rings) => { g.beginPath(); for (const p of rings) { for (let i = 0; i < p.length; i += 2) g[i ? 'lineTo' : 'moveTo'](X(p[i]), X(p[i + 1])); g.closePath(); } };
+  const road = (p) => { g.beginPath(); for (let i = 1; i < p.length; i += 2) g[i > 1 ? 'lineTo' : 'moveTo'](X(p[i]), X(p[i + 1])); g.stroke(); };
+  g.fillStyle = style.pave; g.fillRect(0, 0, size, size); g.lineJoin = 'round'; g.lineCap = 'round';
+  if (style.slabs) { const r = rng(3); g.globalAlpha = 0.045; for (let i = 0; i < 9000; i++) { g.fillStyle = i % 2 ? '#fff' : '#000'; g.fillRect(Math.floor(r() * SPAN) * k, Math.floor(r() * SPAN) * k, r.range(1, 2.2) * k, 1 * k); } g.globalAlpha = 0.05; g.fillStyle = '#000'; for (let i = 0; i < SPAN; i += 2) { g.fillRect(i * k, 0, 1, size); g.fillRect(0, i * k, size, 1); } g.globalAlpha = 1; }
+  g.fillStyle = style.grass; for (const p of json.g) { path(p); g.fill(); }
+  g.fillStyle = style.water; for (const p of json.w) { path(p); g.fill('evenodd'); }
+  if (style.kerb) { g.strokeStyle = style.kerb; for (const r of json.r) if (r[0] >= 6) { g.lineWidth = (r[0] + 0.7) * k; road(r); } }
+  for (const r of [...json.r].sort((a, b) => a[0] - b[0])) { if (r[0] < 4 && !style.paths) continue; g.strokeStyle = r[0] < 4 ? style.paths : style.road; g.lineWidth = Math.max(r[0] < 4 ? 2 : r[0], style.least || 0) * k; road(r); }
+  if (style.paint) {
+    g.lineCap = 'butt'; g.strokeStyle = style.paint;
+    for (const r of json.r) if (r[0] >= 10) { g.lineWidth = 0.16 * k; g.setLineDash([2.4 * k, 3.4 * k]); road(r); }
+    g.setLineDash([]);
+    // crossings where a street ends at another
+    for (const r of json.r) if (r[0] >= 7) for (const [a, b] of [[1, 3], [r.length - 2, r.length - 4]]) {
+      const dx = (r[b] - r[a]) / 10, dz = (r[b + 1] - r[a + 1]) / 10, l = Math.hypot(dx, dz); if (l < 16) continue;
+      g.save(); g.translate(X(r[a]) + dx / l * 9 * k, X(r[a + 1]) + dz / l * 9 * k); g.rotate(Math.atan2(dz, dx)); g.fillStyle = style.paint;
+      for (let o = -r[0] / 2 + 0.6; o < r[0] / 2 - 0.4; o += 1.15) g.fillRect(-1.6 * k, o * k, 3.2 * k, 0.55 * k); g.restore();
+    }
+  }
+  g.fillStyle = style.house; if (style.houseLine) { g.strokeStyle = style.houseLine; g.lineWidth = 1; }
+  for (const b of json.b) { path(b.slice(1)); g.fill('evenodd'); if (style.houseLine) g.stroke(); }
+  if (style.grain) { const r = rng(9); g.globalAlpha = 0.07; for (let i = 0; i < 9000; i++) { g.fillStyle = r() < 0.5 ? '#000' : '#fff'; g.fillRect(r() * size, r() * size, r.range(1, 4), r.range(1, 3)); } g.globalAlpha = 1; }
+  return cv;
+}
+
+export class Stage {
+  constructor(canvas, low) {
+    this.low = low;
+    this.gl = new THREE.WebGLRenderer({ canvas, antialias: !low, powerPreference: 'high-performance' });
+    this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = THREE.PCFShadowMap;
+    this.gl.toneMapping = THREE.ACESFilmicToneMapping; this.gl.toneMappingExposure = 1.12;
+    this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(36, 1, 0.5, 420);
+    this.hemi = new THREE.HemisphereLight('#ffffff', '#443a3a', 2.15); this.sun = new THREE.DirectionalLight('#ffffff', 1.9);
+    this.sun.castShadow = true; const s = this.sun.shadow; s.mapSize.setScalar(low ? 1024 : 2048); s.camera.left = s.camera.bottom = -46; s.camera.right = s.camera.top = 46; s.camera.near = 10; s.camera.far = 170; s.bias = -0.0006; s.normalBias = 0.05;
+    this.flashes = [0, 1, 2].map(() => { const l = new THREE.PointLight('#fff', 0, 26, 1.6); l.position.y = 2.5; this.scene.add(l); return l; });
+    this.key = new THREE.PointLight('#fff1dc', 0, 22, 1.5); // lights the suit in close-ups
+    this.scene.add(this.hemi, this.sun, this.sun.target, this.key);
+    this.scene.fog = new THREE.Fog('#000', 60, 210);
+    this.focus = new THREE.Vector3(); this.look = new THREE.Vector3(); this.shake = 0; this.zoom = 1; this.town = null;
+    this.resize();
+  }
+  resize() {
+    const w = innerWidth, h = innerHeight;
+    this.gl.setPixelRatio(Math.min(devicePixelRatio || 1, this.low ? 1.25 : 2)); this.gl.setSize(w, h, false);
+    this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.wide = w / h;
+  }
+
+  /** Builds one district. */
+  build(city, look) {
+    if (this.town) { this.scene.remove(this.town); this.town.traverse((o) => { o.geometry?.dispose(); if (o.material) { o.material.map?.dispose(); o.material.dispose(); } }); }
+    const T = this.town = new THREE.Group(), json = city.json, snow = look.weather === 'snow', dust = look.weather === 'dust', wet = look.weather === 'rain';
+    this.scene.add(T); this.lookOf = look;
+    const sky = new THREE.Color(look.sky); this.scene.background = sky.clone().multiplyScalar(0.55); this.scene.fog.color.copy(this.scene.background);
+    this.scene.fog.near = look.weather === 'fog' ? 40 : dust ? 46 : 62; this.scene.fog.far = look.weather === 'fog' ? 125 : dust ? 140 : 210;
+    this.hemi.color.copy(sky).lerp(new THREE.Color('#e4ecff'), 0.45); this.hemi.groundColor.set('#6a5c62'); this.sun.color.set(look.sun).lerp(new THREE.Color('#ffffff'), 0.3);
+    const paper = paintGround(json, this.low ? 2048 : 4096, { pave: snow ? '#aeb9c6' : dust ? '#ab9068' : '#85838a', slabs: true, grass: snow ? '#c9d3d6' : '#5f7a4a', water: '#2d5a68', kerb: snow ? '#d9e0e6' : '#b3b0b2', road: snow ? '#70767f' : dust ? '#7d6c55' : wet ? '#34363f' : '#3f4047', paths: snow ? '#a6afb8' : dust ? '#a48c67' : '#7c7875', paint: 'rgba(244,240,228,.72)', house: '#26242a', grain: true });
+    const map = new THREE.CanvasTexture(paper); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(SPAN, SPAN), new THREE.MeshStandardMaterial({ map, roughness: wet ? 0.42 : 0.92, metalness: wet ? 0.12 : 0 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; T.add(ground);
+    const under = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), new THREE.MeshBasicMaterial({ color: this.scene.background })); under.rotation.x = -Math.PI / 2; under.position.y = -0.3; T.add(under);
+
+    // the distance to walls as a picture, for the cutaway
+    const N = city.N, px = new Uint8Array(N * N); for (let i = 0; i < px.length; i++) px[i] = clamp(city.wall[i], 0, 8) * 31.8;
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (r < 5 || c < 5 || r > N - 6 || c > N - 6) px[r * N + c] = 60;
+    cutaway.uFree.value?.dispose(); const free = cutaway.uFree.value = new THREE.DataTexture(px, N, N, THREE.RedFormat); free.magFilter = free.minFilter = THREE.LinearFilter; free.needsUpdate = true;
+
+    const { g, l, tops } = houses(json, look);
+    const house = new THREE.Mesh(g, cut(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }), 46, WINDOWS)); house.castShadow = house.receiveShadow = true; T.add(house);
+    T.add(new THREE.LineSegments(l, cut(new THREE.LineBasicMaterial({ color: snow ? '#eef4f8' : '#d8cfc4', transparent: true, opacity: snow ? 0.9 : 0.4 }), 46)));
+    const D = new THREE.Object3D();
+    const many = (geo, mat, list, place, shadow = true) => { const m = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length)); list.forEach((q, i) => { D.position.set(0, 0, 0); D.rotation.set(0, 0, 0); D.scale.set(1, 1, 1); place(q, D, i, m); D.updateMatrix(); m.setMatrixAt(i, D.matrix); }); m.count = list.length; m.castShadow = shadow; m.receiveShadow = shadow; m.frustumCulled = false; T.add(m); return m; };
+    many(new THREE.BoxGeometry(1, 1, 1), cut(new THREE.MeshStandardMaterial({ color: snow ? '#cdd5db' : '#8d8a86', roughness: 0.8 }), 46), tops, ([x, y, z, w, h, d, a], o) => { o.position.set(x, y + h / 2, z); o.rotation.y = a; o.scale.set(w, h, d); });
+
+    const trees = []; for (let i = 0; i < json.t.length; i += 2) trees.push([json.t[i] / 10, json.t[i + 1] / 10]);
+    const r = rng(11), leaf = new THREE.Color(snow ? '#c7d2d2' : dust ? '#7d8a4e' : '#4c7a4a');
+    many(new THREE.CylinderGeometry(0.13, 0.2, 2.6, 5), new THREE.MeshStandardMaterial({ color: '#4b3a30', roughness: 1 }), trees, ([x, z], o) => o.position.set(x, 1.3, z));
+    const crowns = many(new THREE.IcosahedronGeometry(1.5, 1), cut(new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true }), 11), trees, ([x, z], o, i, m) => { const s = 0.8 + r() * 0.5; o.position.set(x, 3.1 + s * 0.5, z); o.rotation.y = r() * 6; o.scale.set(s, s * 0.95, s); m.setColorAt(i, leaf.clone().offsetHSL((r() - 0.5) * 0.05, 0, (r() - 0.5) * 0.09)); }); if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
+
+    // street lamps: they come on as the district is won back
+    this.lamps = city.lamps;
+    many(poleShape(), new THREE.MeshStandardMaterial({ color: '#3d4046', roughness: 0.6, metalness: 0.4 }), this.lamps, (p, o) => { o.position.set(p.x, 0, p.z); o.rotation.y = -p.yaw; });
+    this.bulbs = many(new THREE.SphereGeometry(0.2, 8, 6), new THREE.MeshBasicMaterial({ toneMapped: false }), this.lamps, (p, o) => o.position.set(p.x + Math.cos(p.yaw) * 1.25, 4.15, p.z + Math.sin(p.yaw) * 1.25), false);
+    this.pools = many(new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: this.glowMap ||= glow(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), this.lamps, (p, o) => o.position.set(p.x + Math.cos(p.yaw) * 1.4, 0.06, p.z + Math.sin(p.yaw) * 1.4), false);
+    this.pools.receiveShadow = false; this.lit = -1; this.light(1);
+    this.curtain(T); this.weather(T, look.weather);
+  }
+
+  /** hold: how much of the district is still the Pale's. */
+  light(hold) {
+    const on = 0.22 + 0.78 * (1 - hold); cutaway.uLit.value = on;
+    const n = Math.round(on * this.lamps.length); if (n === this.lit) return; this.lit = n;
+    const c = new THREE.Color();
+    this.lamps.forEach((l, i) => { const lit = (i * 61) % this.lamps.length < n; this.bulbs.setColorAt(i, c.set(lit ? '#ffe2ae' : '#30323a')); this.pools.setColorAt(i, c.set(lit ? '#b8782e' : '#000')); });
+    this.bulbs.instanceColor.needsUpdate = this.pools.instanceColor.needsUpdate = true;
+  }
+
+  /** The edge of the district: nothing gets in or out through it. */
+  curtain(T) {
+    const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uTime: cutaway.uTime, uEye: cutaway.uEye },
+      vertexShader: 'varying vec3 vAt; void main() { vAt = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vAt, 1.0); }',
+      fragmentShader: `varying vec3 vAt; uniform float uTime; uniform vec3 uEye;
+        float n1(float x) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(fract(sin(i * 127.1) * 43758.5), fract(sin((i + 1.0) * 127.1) * 43758.5), f); }
+        void main() { float s = vAt.x + vAt.z; float w = n1(s * 0.9 + uTime * 0.25) * 0.55 + n1(s * 3.1 - uTime * 0.4) * 0.3 + n1(s * 0.21 + uTime * 0.1) * 0.35;
+          vec2 g = uEye.xz + (vAt.xz - uEye.xz) * uEye.y / max(uEye.y - vAt.y, 0.5); float over = step(max(abs(g.x), abs(g.y)), 149.6);
+          float a = (0.35 + w * 0.7) * pow(clamp(1.0 - vAt.y / 12.0, 0.0, 1.0), 1.7) * mix(1.0, 0.22, over); gl_FragColor = vec4(mix(vec3(0.80, 0.74, 0.95), vec3(1.0), w), a); }` });
+    for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(HUNT.half * 2, 12, 1, 1), mat); m.position.set([0, 0, 1, -1][i] * HUNT.half, 6, [1, -1, 0, 0][i] * HUNT.half); if (i > 1) m.rotation.y = Math.PI / 2; m.renderOrder = 5; T.add(m); }
+  }
+
+  weather(T, kind) {
+    this.sky = null; if (kind !== 'rain' && kind !== 'snow' && kind !== 'dust') return;
+    const n = this.low ? 500 : 1100, r = rng(4), p = new Float32Array(n * 6), g = new THREE.BufferGeometry(), rain = kind === 'rain';
+    for (let i = 0; i < n; i++) { const x = r.range(-38, 38), y = r() * 26, z = r.range(-38, 38); p.set([x, y, z, x + (rain ? 0.06 : 0.09), y + (rain ? 1.1 : 0.09), z], i * 6); }
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    this.sky = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: rain ? '#b9cfe0' : kind === 'snow' ? '#ffffff' : '#e2c08a', transparent: true, opacity: rain ? 0.26 : kind === 'snow' ? 0.9 : 0.5 })); this.sky.frustumCulled = false; this.fall = rain ? 34 : kind === 'snow' ? 3.2 : 0.5; this.drift = kind === 'dust' ? 7 : kind === 'snow' ? 0.9 : 1.5; T.add(this.sky);
+  }
+
+  flash(x, z, color, power, y = 2.5) { const l = this.flashes.reduce((a, b) => (b.intensity < a.intensity ? b : a)); l.color.set(color); l.intensity = power; l.position.set(x, y, z); }
+
+  /** at: what to look at; lean: where the player aims, to see further that way. shot: a staged camera { yaw, pitch, dist, y } or nothing. */
+  frame(dt, at, lean, shot) {
+    cutaway.uTime.value += dt;
+    this.focus.lerp(new THREE.Vector3(at.x, 0, at.z), 1 - Math.exp(-14 * dt)); this.look.lerp(new THREE.Vector3(lean.x, 0, lean.z), 1 - Math.exp(-5 * dt));
+    const far = (this.wide < 0.8 ? 40 : this.wide < 1.3 ? 35 : 31) * this.zoom, play = { yaw: Math.PI / 2, pitch: 1.0, dist: far, y: 0.8 }, s = shot ? { yaw: lerp(play.yaw, shot.yaw, shot.k), pitch: lerp(play.pitch, shot.pitch, shot.k), dist: lerp(far, shot.dist, shot.k), y: lerp(play.y, shot.y, shot.k) } : play, k = shot ? 1 - shot.k : 1;
+    const x = this.focus.x + this.look.x * k, z = this.focus.z + this.look.z * k, c = Math.cos(s.pitch) * s.dist;
+    this.cam.position.set(x + Math.cos(s.yaw) * c, s.y + Math.sin(s.pitch) * s.dist, z + Math.sin(s.yaw) * c); this.cam.lookAt(x + (shot?.side || 0) * Math.sin(s.yaw) * (1 - k), s.y, z - (shot?.side || 0) * Math.cos(s.yaw) * (1 - k));
+    if (this.shake > 0.001) { const q = this.shake; this.cam.position.x += (Math.random() - 0.5) * q; this.cam.position.y += (Math.random() - 0.5) * q; this.cam.position.z += (Math.random() - 0.5) * q; this.shake *= Math.exp(-7 * dt); }
+    cutaway.uCut.value = clamp(k * 2.4 - 1.4, 0, 1); this.key.intensity = (1 - k) * 34; if (k < 1) this.key.position.set(this.cam.position.x - 1.5, this.cam.position.y + 2.2, this.cam.position.z);
+    cutaway.uEye.value.copy(this.cam.position); cutaway.uFocus.value.set(this.focus.x, this.focus.z);
+    const gx = Math.round(this.focus.x), gz = Math.round(this.focus.z); this.sun.position.set(gx - 38, 66, gz + 26); this.sun.target.position.set(gx, 0, gz);
+    for (const l of this.flashes) l.intensity *= Math.exp(-11 * dt);
+    if (this.sky) { const p = this.sky.geometry.attributes.position, a = p.array; for (let i = 0; i < a.length; i += 6) { const f = this.fall * dt, d = this.drift * dt; a[i + 1] -= f; a[i + 4] -= f; a[i] += d; a[i + 3] += d; if (a[i + 1] < 0) { a[i + 1] += 26; a[i + 4] += 26; } if (a[i] > 38) { a[i] -= 76; a[i + 3] -= 76; } } p.needsUpdate = true; this.sky.position.set(this.focus.x, 0, this.focus.z); }
+  }
+  draw() { this.gl.render(this.scene, this.cam); }
+}
+
+export function poleShape() {
+  const parts = [new THREE.CylinderGeometry(0.07, 0.1, 4.3, 6).translate(0, 2.15, 0), new THREE.BoxGeometry(1.4, 0.09, 0.09).translate(0.65, 4.3, 0), new THREE.CylinderGeometry(0.12, 0.26, 0.2, 7).translate(1.25, 4.26, 0), new THREE.CylinderGeometry(0.17, 0.2, 0.4, 6).translate(0, 0.2, 0)];
+  return merge(parts);
+}
+/** Joins simple shapes into one, keeping only positions and normals. */
+export function merge(list) {
+  const pos = [], nor = [];
+  for (const q of list) { const g = q.index ? q.toNonIndexed() : q; pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); return g;
+}
+/** A patch of porcelain with a ragged, cracked edge. */
+export function crust() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 512; const g = cv.getContext('2d'), r = rng(21), rim = Array.from({ length: 40 }, (_, i) => 150 + r() * 92 * (i % 2 ? 1 : 0.55)); g.translate(256, 256);
+  g.fillStyle = '#fff'; g.beginPath(); rim.forEach((d, i) => { const a = i / 40 * Math.PI * 2; g[i ? 'lineTo' : 'moveTo'](Math.cos(a) * d, Math.sin(a) * d); }); g.closePath(); g.fill();
+  g.strokeStyle = '#a98fd0'; g.lineCap = 'round'; for (let i = 0; i < 26; i++) { let a = r() * Math.PI * 2, d = 24 + r() * 50, x = Math.cos(a) * d, y = Math.sin(a) * d; g.lineWidth = 3.4; g.beginPath(); g.moveTo(x, y); for (let n = 0; n < 6; n++) { a += (r() - 0.5) * 0.9; x += Math.cos(a) * 24; y += Math.sin(a) * 24; g.lineTo(x, y); } g.stroke(); }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+export function glow() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d'), d = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  d.addColorStop(0, '#fff'); d.addColorStop(0.35, 'rgba(255,255,255,.55)'); d.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = d; g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}

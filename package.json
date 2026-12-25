@@ -1,0 +1,13 @@
+{
+  "name": "earth-extraction",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An extraction game on real city streets: clear the district before the clock runs out, then get your kit home.",
+  "type": "module",
+  "scripts": {
+    "start": "npx http-server -c-1 .",
+    "test": "node --test test/*.test.js",
+    "measure": "node tools/measure.js"
+  },
+  "engines": { "node": ">=20" }
+}
