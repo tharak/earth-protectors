@@ -15,8 +15,8 @@ import { WorldMap } from './worldmap.js';
 import { suitArt, toolArt } from './art.js';
 import { angleDiff, clamp, dist, lerp } from './util.js';
 
-const $ = (id) => document.getElementById(id), KEY = 'earth-extraction', esc = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-const store = { get(k) { try { return JSON.parse(localStorage.getItem(`${KEY}-${k}`)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(`${KEY}-${k}`, JSON.stringify(v)); } catch { /* private window: the war lasts as long as the page */ } } };
+const $ = (id) => document.getElementById(id), KEY = 'earth-protectors', WAS = 'earth-extraction', esc = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const store = { get(k) { try { return JSON.parse(localStorage.getItem(`${KEY}-${k}`) ?? localStorage.getItem(`${WAS}-${k}`)); /* saves from before the game was renamed */ } catch { return null; } }, set(k, v) { try { localStorage.setItem(`${KEY}-${k}`, JSON.stringify(v)); } catch { /* private window: the war lasts as long as the page */ } } };
 const world = await (await fetch('maps/world.json')).json(), maps = {};
 const mapOf = async (id) => (maps[id] ||= await (await fetch(`maps/${id}.json`)).json());
 

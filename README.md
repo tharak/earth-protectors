@@ -1,4 +1,4 @@
-# Earth Extraction
+# Earth Protectors
 
 A third-person fighting and extraction game for the browser. The Hermits, soft violet things that live inside street
 furniture, are moving into the world one district at a time. Each night you pick a district they have claimed, the lift drops
