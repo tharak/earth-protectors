@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Earth Extraction</title>
-<meta name="claude:search" content="Earth Extraction is a top-down 3D extraction shooter for the browser. The world is cut into 24 areas, each fought over on the real street plan of a real city. You wear a masked hero suit themed on a road sign, clear porcelain aliens before the clock runs out, then ride a lift home with what you collected. Lost districts turn white on the world map. Between nights you buy tools, suits and gadgets and hire a crew. Dusk streets, bold road-sign colours.">
+<meta name="claude:search" content="Earth Extraction is a third-person 3D fighting and extraction game for the browser. The world is cut into 24 areas, each fought over on the real street plan of a real city. You wear a masked hero suit themed on a road sign and fight the Hermits, soft violet aliens living inside street furniture, one at a time with fists, crowbars and mauls: strike, guard, parry, dodge. Beat enough of them and your suit's own road-sign weapon comes down to you. Clear the district before the clock runs out and ride the lift home. Between nights you buy weapons, guns, suits and gadgets and hire a crew.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -12,13 +12,13 @@
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
 </head>
 <body>
-<canvas id="view" aria-label="A city street at dusk, seen from above"></canvas>
+<canvas id="view" aria-label="A city street, seen from behind your shoulder"></canvas>
 <div id="flash" aria-hidden="true"></div>
 
 <main id="title" class="screen">
   <div class="poster">
     <h1>Earth Extraction</h1>
-    <p>The Pale are settling the world one district at a time. You have five minutes, a suit, and a lift that will not wait.</p>
+    <p>Something is living in the street lamps. The Hermits move into one district a night, and they settle everything one on one. You have five minutes, a suit, and a lift that will not wait.</p>
     <div class="row"><button id="play" class="go">Start the war</button><button id="again" class="plain" hidden>New war</button></div>
     <p class="keys" id="keys"></p>
   </div>
@@ -37,15 +37,18 @@
 <main id="report" class="screen" hidden></main>
 
 <div id="hud" hidden>
-  <div id="top"><div id="clock"></div><div id="hold"><i></i><span></span></div></div>
-  <canvas id="radar" width="320" height="320" aria-label="Radar"></canvas>
+  <div id="fight">
+    <div id="me"><div class="line"><b id="suitname"></b><span id="hp"></span></div><div class="bar" id="hpbar"><i></i></div><div class="bar thin" id="brace"><i></i></div><div id="signal"></div></div>
+    <div id="top"><div id="clock"></div><div id="hold"><i></i><span></span></div></div>
+    <div id="them"><div class="line"><span id="foesay"></span><b id="foename"></b></div><div class="bar" id="foehp"><i></i></div><div class="bar thin" id="foesway"><i></i></div></div>
+  </div>
   <div id="mates"></div>
-  <div id="me"><div class="line"><b id="suitname"></b><span id="hp"></span></div><div class="bar" id="hpbar"><i></i></div><div class="bar" id="meter"><i></i><span></span></div><div id="gadgets"></div></div>
-  <div id="kit"><div id="toolname"></div><div id="ammo"></div><div id="other"></div><div id="bag"></div></div>
+  <canvas id="radar" width="320" height="320" aria-label="Radar"></canvas>
+  <div id="kit"><div id="toolname"></div><div id="gun"><span id="gunname"></span><span id="ammo"></span></div><div id="gadgets"></div><div id="bag"></div></div>
   <div id="news" aria-live="polite"></div><div id="card"></div><div id="shout" aria-live="assertive"></div>
-  <div id="arrow"><i></i><span></span></div><div id="bossbar" hidden><b></b><div class="bar"><i></i></div></div>
-  <div id="cross"></div>
-  <div id="touch" hidden><div id="stickL"><i></i></div><div id="stickR"><i></i></div><div id="pads"><button data-do="dash">Dash</button><button data-do="finisher">Finish</button><button data-do="swap">Swap</button><button data-do="lift">Lift</button></div></div>
+  <div id="cue" aria-hidden="true"><i></i><b></b><span></span></div>
+  <div id="arrow"><i></i><span></span></div>
+  <div id="touch" hidden><div id="stick"><i></i></div><div id="pads"><button data-do="lift">Lift</button><button data-do="next">Next</button><button data-do="shoot">Gun</button><button data-do="finisher">Finish</button><button data-do="guard">Guard</button><button data-do="heavy">Heavy</button><button data-do="dodge">Dodge</button><button data-do="light">Strike</button></div></div>
   <button id="menu" aria-label="Pause">II</button>
 </div>
 <div id="pause" class="screen" hidden><div class="sheet"><h2>Paused</h2><button id="resume" class="go">Back to the street</button><button id="mute" class="plain"></button><button id="quality" class="plain"></button><button id="quit" class="plain">Abandon the hunt (the district falls, your kit is lost)</button></div></div>

@@ -1,37 +1,40 @@
 // Keyboard and mouse, two thumbs, or a gamepad: all end up as the same small order.
+const TAPS = { light: ['Mouse0'], heavy: ['KeyE'], dodge: ['Space'], shoot: ['KeyR'], finisher: ['KeyF'], next: ['KeyQ', 'Tab', 'Wheel'], lift: ['KeyL'] };
+const PAD = { 0: 'dodge', 1: 'next', 2: 'light', 3: 'heavy', 5: 'finisher', 7: 'shoot', 12: 'lift' }, PAD_GADGET = { 14: 'medkit', 13: 'flare', 15: 'flood' };
+
 export class Input {
   constructor(el) {
-    this.keys = new Set(); this.once = new Set(); this.mouse = { x: innerWidth / 2, y: innerHeight / 2, down: false, used: true }; this.sticks = { L: null, R: null }; this.touch = matchMedia('(pointer: coarse)').matches; this.pad = null; this.gadget = null;
-    addEventListener('keydown', (e) => { if (e.target.closest?.('button') && (e.code === 'Space' || e.code === 'Enter') && !this.on) return; if (!e.repeat) { this.keys.add(e.code); this.once.add(e.code); } if (this.on && ['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); });
-    addEventListener('keyup', (e) => this.keys.delete(e.code)); addEventListener('blur', () => { this.keys.clear(); this.mouse.down = false; });
-    addEventListener('mousemove', (e) => { this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.used = true; });
-    el.addEventListener('mousedown', (e) => { if (e.button === 0) this.mouse.down = true; if (e.button === 2) this.once.add('Finish'); }); addEventListener('mouseup', (e) => { if (e.button === 0) this.mouse.down = false; });
-    addEventListener('contextmenu', (e) => { if (this.on) e.preventDefault(); }); el.addEventListener('wheel', () => { if (!this.wheelAt || performance.now() - this.wheelAt > 250) { this.once.add('Swap'); this.wheelAt = performance.now(); } }, { passive: true });
-    el.addEventListener('touchstart', (e) => { this.setTouch(true); for (const t of e.changedTouches) { const s = t.clientX < innerWidth / 2 ? 'L' : 'R'; if (!this.sticks[s]) this.sticks[s] = { id: t.identifier, x0: t.clientX, y0: t.clientY, x: 0, y: 0 }; } e.preventDefault(); }, { passive: false });
-    el.addEventListener('touchmove', (e) => { for (const t of e.changedTouches) for (const s of Object.values(this.sticks)) if (s && s.id === t.identifier) { const dx = t.clientX - s.x0, dy = t.clientY - s.y0, l = Math.hypot(dx, dy), k = 46; if (l > k) { s.x0 += dx * (1 - k / l); s.y0 += dy * (1 - k / l); } s.x = dx / Math.max(l, k); s.y = dy / Math.max(l, k); } e.preventDefault(); }, { passive: false });
-    const lift = (e) => { for (const t of e.changedTouches) for (const k of ['L', 'R']) if (this.sticks[k]?.id === t.identifier) this.sticks[k] = null; }; el.addEventListener('touchend', lift); el.addEventListener('touchcancel', lift);
-    document.querySelectorAll('[data-do]').forEach((b) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); this.once.add({ dash: 'Space', finisher: 'Finish', swap: 'Swap', lift: 'KeyL' }[b.dataset.do]); }));
-    this.knobs = { L: document.querySelector('#stickL i'), R: document.querySelector('#stickR i') };
+    Object.assign(this, { el, on: false, keys: new Set(), once: new Set(), dx: 0, dy: 0, at: { x: innerWidth / 2, y: innerHeight / 2 }, stick: null, drag: null, touch: matchMedia('(pointer: coarse)').matches, was: {}, padUsed: false, gadget: null, hold: false });
+    addEventListener('keydown', (e) => { if (!this.on) return; if (!e.repeat) { this.keys.add(e.code); this.once.add(e.code); } if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); });
+    addEventListener('keyup', (e) => this.keys.delete(e.code)); addEventListener('blur', () => this.rest());
+    el.addEventListener('mousedown', (e) => { if (!this.on) return; this.padUsed = false; this.keys.add(`Mouse${e.button}`); this.once.add(`Mouse${e.button}`); this.catch(); e.preventDefault(); });
+    addEventListener('mouseup', (e) => this.keys.delete(`Mouse${e.button}`)); addEventListener('contextmenu', (e) => { if (this.on) e.preventDefault(); });
+    addEventListener('mousemove', (e) => { this.at.x = e.clientX; this.at.y = e.clientY; if (this.on && !this.touch) { this.dx += Math.max(-120, Math.min(120, e.movementX)) * 0.0024; this.dy += Math.max(-120, Math.min(120, e.movementY)) * 0.0018; } });
+    el.addEventListener('wheel', () => { if (!(performance.now() - this.wheelAt < 250)) { this.once.add('Wheel'); this.wheelAt = performance.now(); } }, { passive: true });
+    el.addEventListener('touchstart', (e) => { this.touch = true; for (const t of e.changedTouches) { if (t.clientX < innerWidth * 0.45) this.stick ||= { id: t.identifier, x0: t.clientX, y0: t.clientY, x: 0, y: 0 }; else this.drag ||= { id: t.identifier, x: t.clientX, y: t.clientY }; } e.preventDefault(); }, { passive: false });
+    el.addEventListener('touchmove', (e) => { for (const t of e.changedTouches) { const s = this.stick, d = this.drag; if (s?.id === t.identifier) { const x = t.clientX - s.x0, y = t.clientY - s.y0, l = Math.hypot(x, y), k = 46; if (l > k) { s.x0 += x * (1 - k / l); s.y0 += y * (1 - k / l); } s.x = x / Math.max(l, k); s.y = y / Math.max(l, k); } if (d?.id === t.identifier) { this.dx += (t.clientX - d.x) * 0.0065; this.dy += (t.clientY - d.y) * 0.0045; d.x = t.clientX; d.y = t.clientY; } } e.preventDefault(); }, { passive: false });
+    const up = (e) => { for (const t of e.changedTouches) { if (this.stick?.id === t.identifier) this.stick = null; if (this.drag?.id === t.identifier) this.drag = null; } }; el.addEventListener('touchend', up); el.addEventListener('touchcancel', up);
+    document.querySelectorAll('[data-do]').forEach((b) => { b.addEventListener('pointerdown', (e) => { e.preventDefault(); if (b.dataset.do === 'guard') this.hold = true; else this.once.add(b.dataset.do); }); if (b.dataset.do === 'guard') for (const k of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(k, () => (this.hold = false)); });
+    this.knob = document.querySelector('#stick i');
   }
-  setTouch(v) { this.touch = v; }
-  hit(...codes) { return codes.some((c) => this.once.has(c)); }
-  /** at: the player; world: where the mouse points on the ground; foes: for helping thumbs aim. */
-  order(at, world, foes) {
-    const k = this.keys, q = { mx: (k.has('KeyD') || k.has('ArrowRight')) - (k.has('KeyA') || k.has('ArrowLeft')), mz: (k.has('KeyS') || k.has('ArrowDown')) - (k.has('KeyW') || k.has('ArrowUp')), ax: 0, az: 0, reach: 10, fire: false, dash: this.hit('Space', 'ShiftLeft'), reload: this.hit('KeyR'), swap: this.hit('KeyQ', 'Swap'), finisher: this.hit('KeyF', 'Finish'), lift: this.hit('KeyL'), gadget: this.gadget || (this.hit('Digit1') ? 'medkit' : this.hit('Digit2') ? 'flare' : this.hit('Digit3') ? 'flood' : null) };
-    this.gadget = null; let ax = 0, ay = 0, thumbs = false;
-    if (this.touch) { const { L, R } = this.sticks; if (L) { q.mx = L.x; q.mz = L.y; } if (R) { ax = R.x; ay = R.y; } thumbs = true; }
-    const pad = [...(navigator.getGamepads?.() || [])].find((g) => g?.connected && g.mapping === 'standard');
-    if (pad) {
-      const [a, b, c, d] = pad.axes, on = (i) => pad.buttons[i]?.pressed, was = this.pad || {}, now = {}; for (const i of [0, 1, 2, 3, 4, 5, 12, 14, 15]) now[i] = on(i); const tap = (i) => now[i] && !was[i]; this.pad = now;
-      if (Math.hypot(a, b) > 0.18) { q.mx = a; q.mz = b; this.padUsed = true; this.mouse.used = false; } if (Math.hypot(c, d) > 0.25) { ax = c; ay = d; this.padUsed = true; this.mouse.used = false; }
-      q.dash ||= tap(0) || tap(4); q.reload ||= tap(2); q.swap ||= tap(3); q.finisher ||= tap(5) || tap(1); q.lift ||= tap(12); if (tap(14)) q.gadget = 'medkit'; if (tap(15)) q.gadget = 'flood'; if (on(7)) q.fire = true; if (this.padUsed && !this.mouse.used) thumbs = true;
-    }
-    if (thumbs) {
-      const l = Math.hypot(ax, ay); let dx = ax, dz = ay, reach = 6 + l * 12;
-      if (l > 0.2 || q.fire || q.finisher || q.gadget) { const yaw = l > 0.2 ? Math.atan2(ay, ax) : at.yaw; dx = Math.cos(yaw); dz = Math.sin(yaw); let best = null, low = l > 0.2 ? 0.34 : 7; for (const e of foes) { const ex = e.x - at.x, ez = e.z - at.z, d = Math.hypot(ex, ez); if (d > 30) continue; let off = Math.abs(Math.atan2(ez, ex) - yaw); if (off > Math.PI) off = Math.PI * 2 - off; const s = l > 0.2 ? off + d * 0.004 : d * 0.1 + off * 0.3; if (s < low) { low = s; best = e; } } if (best) { dx = best.x + best.vx * 0.12 - at.x; dz = best.z + best.vz * 0.12 - at.z; reach = Math.hypot(dx, dz); } if (this.touch && l > 0.45) q.fire = true; q.ax = dx; q.az = dz; }
-      else if (Math.hypot(q.mx, q.mz) > 0.2) { q.ax = q.mx; q.az = q.mz; } q.reach = reach;
-    } else { q.ax = world.x - at.x; q.az = world.z - at.z; q.reach = Math.hypot(q.ax, q.az); q.fire ||= this.mouse.down; }
-    this.once.clear(); return q;
+  rest() { this.keys.clear(); this.once.clear(); this.hold = false; this.stick = this.drag = null; }
+  /** Keeps the pointer in the window while you play, where the browser lets us. */
+  catch() { if (this.touch || document.pointerLockElement) return; try { this.el.requestPointerLock?.()?.catch?.(() => {}); } catch { /* the edges of the window turn the camera instead */ } }
+  hit(...names) { return names.some((n) => this.once.has(n) || TAPS[n]?.some((c) => this.once.has(c))); }
+  /** How far to turn the camera, in radians. */
+  look(dt) {
+    let x = this.dx, y = this.dy; this.dx = this.dy = 0; const g = this.pad(); if (g) { const [, , c, d] = g.axes; if (Math.hypot(c, d) > 0.18) { x += c * 2.9 * dt; y += d * 1.7 * dt; this.padUsed = true; } }
+    if (!this.touch && !this.padUsed && !document.pointerLockElement && this.on) { const u = this.at.x / innerWidth; if (u < 0.1) x -= (0.1 - u) * 22 * dt; if (u > 0.9) x += (u - 0.9) * 22 * dt; }
+    return { x, y };
   }
-  show() { for (const s of ['L', 'R']) { const q = this.sticks[s]; this.knobs[s].style.transform = q ? `translate(${q.x * 40}px, ${q.y * 40}px)` : ''; } }
+  pad() { return [...(navigator.getGamepads?.() || [])].find((g) => g?.connected && g.mapping === 'standard'); }
+  /** yaw: which way is forward. */
+  order(yaw) {
+    const k = this.keys; let r = (k.has('KeyD') || k.has('ArrowRight')) - (k.has('KeyA') || k.has('ArrowLeft')), f = (k.has('KeyW') || k.has('ArrowUp')) - (k.has('KeyS') || k.has('ArrowDown'));
+    const q = { yaw, guard: k.has('Mouse2') || k.has('ShiftLeft') || this.hold, gadget: this.gadget || (this.hit('Digit1') ? 'medkit' : this.hit('Digit2') ? 'flare' : this.hit('Digit3') ? 'flood' : null) }; for (const name in TAPS) q[name] = this.hit(name);
+    if (this.stick) { r = this.stick.x; f = -this.stick.y; }
+    const g = this.pad(); if (g) { const [a, b] = g.axes, now = {}; if (Math.hypot(a, b) > 0.2) { r = a; f = -b; this.padUsed = true; } g.buttons.forEach((v, i) => (now[i] = v.pressed)); for (const i in PAD) if (now[i] && !this.was[i]) { q[PAD[i]] = true; this.padUsed = true; } for (const i in PAD_GADGET) if (now[i] && !this.was[i]) q.gadget = PAD_GADGET[i]; if (now[4] || now[6]) q.guard = true; this.was = now; }
+    q.mx = Math.cos(yaw) * f - Math.sin(yaw) * r; q.mz = Math.sin(yaw) * f + Math.cos(yaw) * r; this.gadget = null; this.once.clear(); return q;
+  }
+  show() { const s = this.stick; this.knob.style.transform = s ? `translate(${s.x * 40}px, ${s.y * 40}px)` : ''; }
 }

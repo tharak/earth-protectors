@@ -1,6 +1,7 @@
 // A real district turned into something that can be walked in and shot in.
 // Two distance fields answer every question about walls: one for bodies (buildings and water), one for shots (buildings only).
 import { HUNT } from './data.js';
+import { rng } from './util.js';
 
 const CELL = 0.5, N = 608, EDGE = N * CELL / 2;   // the fine grid
 const G = 304, OFF = G / 2;                       // the 1 metre grid for finding the way
@@ -59,6 +60,8 @@ export class City {
     for (const w of json.w) fill(wet, w, 1);
     this.bridges(json, wet);
     for (const b of json.b) fill(solid, b.slice(1), 1);
+    this.tall = reachTo(solid, 1); // houses only: the camera looks over cars
+    this.park(json, solid, wet);
     for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
       const x = (c + 0.5) * CELL - EDGE, z = (r + 0.5) * CELL - EDGE;
       if (Math.abs(x) > HUNT.half || Math.abs(z) > HUNT.half) solid[r * N + c] = 1;
@@ -84,6 +87,24 @@ export class City {
     }
   }
 
+  /** Parked cars along the wider streets: something to take cover behind. */
+  park(json, solid, wet) {
+    this.cars = []; const r = rng(json.b.length * 31 + json.r.length);
+    for (const [w, ...p] of json.r) {
+      if (w < 10) continue;
+      for (let i = 0; i + 3 < p.length; i += 2) {
+        const x0 = p[i] / 10, z0 = p[i + 1] / 10, dx = p[i + 2] / 10 - x0, dz = p[i + 3] / 10 - z0, len = Math.hypot(dx, dz), ux = dx / len, uz = dz / len;
+        for (let at = 13 + r() * 8; at < len - 13; at += 6.4 + (r() < 0.45 ? 0 : r() * 26)) {
+          const side = r() < 0.5 ? 1 : -1, o = side * (w / 2 - 1.15), x = x0 + ux * at - uz * o, z = z0 + uz * at + ux * o, yaw = Math.atan2(uz, ux) + (side < 0 ? Math.PI : 0);
+          if (Math.abs(x) > 205 || Math.abs(z) > 205 || this.cars.some((c) => Math.hypot(c.x - x, c.z - z) < 5.6)) continue;
+          const mine = (fn) => { for (let a = -2.1; a <= 2.1; a += 0.35) for (let b = -0.9; b <= 0.9; b += 0.3) { const c = Math.floor((x + ux * a - uz * b + EDGE) / CELL), q = Math.floor((z + uz * a + ux * b + EDGE) / CELL); if (c >= 0 && q >= 0 && c < N && q < N && fn(q * N + c) === false) return false; } return true; };
+          if (!mine((k) => !solid[k] && !wet[k])) continue;
+          mine((k) => { solid[k] = 1; }); this.cars.push({ x, z, yaw, look: r() });
+        }
+      }
+    }
+  }
+
   at(field, x, z) {
     let c = (x + EDGE) / CELL - 0.5, r = (z + EDGE) / CELL - 0.5;
     c = c < 0 ? 0 : c > N - 1.001 ? N - 1.001 : c; r = r < 0 ? 0 : r > N - 1.001 ? N - 1.001 : r;
@@ -105,9 +126,9 @@ export class City {
   }
 
   /** How far a shot gets before a wall, up to most. */
-  ray(x, z, dx, dz, most) {
+  ray(x, z, dx, dz, most, field = this.wall) {
     let t = 0;
-    while (t < most) { const d = this.at(this.wall, x + dx * t, z + dz * t); if (d < 0.08) return t; t += Math.max(d * 0.9, 0.12); }
+    while (t < most) { const d = this.at(field, x + dx * t, z + dz * t); if (d < 0.08) return t; t += Math.max(d * 0.9, 0.12); }
     return most;
   }
   sees(a, b) { const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz); return l < 0.5 || this.ray(a.x, a.z, dx / l, dz / l, l) >= l; }

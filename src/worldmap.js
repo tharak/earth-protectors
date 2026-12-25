@@ -1,7 +1,7 @@
 // The world in hexes. Every hex belongs to the closest district and takes its colour.
 import { AREAS } from './areas.js';
 
-const TINT = { open: '#565c66', claimed: '#ffc21a', last: '#f0522c', saved: '#12a765', pale: '#f3edf7' };
+const TINT = { open: '#565c66', claimed: '#ffc21a', last: '#f0522c', saved: '#12a765', lost: '#8a3ff0' };
 export class WorldMap {
   constructor(canvas, world, onPick) {
     Object.assign(this, { canvas, world, pick: null, over: null }); this.g = canvas.getContext('2d');
