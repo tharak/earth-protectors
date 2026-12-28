@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { AREAS } from '../src/areas.js';
 import * as War from '../src/campaign.js';
+import { GIFTS, giftOf, gifts, isHeld } from '../src/gifts.js';
 import { City } from '../src/city.js';
 import { HERMITS, HUNT, SIGNAL_AT, SUITS, TOOLS } from '../src/data.js';
 import { Hunt, NO_INPUT, STEP } from '../src/hunt.js';
@@ -159,4 +160,29 @@ test('a war saved by an earlier version goes on, and what is no longer sold is p
   const w = War.newWar(world, 5); Object.assign(w, { v: 1, pay: 100, tools: [{ uid: 90, id: 'welder', mk: 1 }, { uid: 91, id: 'salter', mk: 2 }, { uid: 92, id: 'stapler', mk: 1 }], carry: [91, 92], depot: { survey: 1 }, crew: [{ id: 95, name: 'Rui', suit: 'go', tool: 'welder', skill: 0.5, nights: 1, price: 200 }] }); w.areas[3].state = 'pale';
   const back = War.load(JSON.parse(JSON.stringify(w))); assert.equal(back.v, 3); assert.equal(back.areas[3].state, 'lost'); assert.equal(back.pay, 100 + 880 + 350); assert.deepEqual(back.tools.map((t) => t.id), ['salter', 'stapler']); assert.equal(back.carry.length, 1); assert.ok(new Hunt(city('tokyo'), { crew: War.party(back) }));
   assert.equal(TOOLS[back.crew[0].tool].kind, 'hand'); assert.deepEqual(War.load(JSON.parse(JSON.stringify(back))), back); assert.equal(War.load({ v: 9 }), null); assert.equal(War.load(null), null);
+});
+
+test('every district helps in its own way, for as long as it is yours', () => {
+  assert.deepEqual(Object.keys(GIFTS).sort(), AREAS.map((a) => a.id).sort());
+  assert.equal(new Set(Object.values(GIFTS).map((g) => Object.keys(g[2])[0])).size, AREAS.length, 'no two alike');
+  const w = War.newWar(world, 5); assert.deepEqual(gifts(w), {});
+  const plain = { ...War.perks(w), hp: War.extraHp(w), bag: War.bagSize(w) }, set = (id, state) => { w.areas[AREAS.findIndex((a) => a.id === id)].state = state; };
+  for (const id of ['mexico', 'mumbai', 'istanbul', 'saopaulo', 'nairobi']) set(id, 'saved');
+  assert.equal(War.extraHp(w), plain.hp + 12); assert.equal(War.bagSize(w), plain.bag + 3); assert.equal(War.cost(w, 'tool', 1000), 800); assert.equal(War.party(w)[0].gadgets.medkit, 2);
+  const h = new Hunt(city('tokyo'), { crew: War.party(w), perks: War.perks(w) }); assert.equal(h.clock, HUNT.time + 30);
+  set('istanbul', 'lost'); assert.equal(War.cost(w, 'tool', 1000), 1000);
+});
+
+test('what a district adds is felt in a fight', () => {
+  const dealt = (perks) => { const [h, p, e] = duel('skip', {}, 1.6, { perks }); e.hp = e.maxHp = 1e5; run(h, STEP, { heavy: true }); run(h, 1); return 1e5 - e.hp; };
+  assert.ok(dealt({ heavy: 0.15 }) > dealt({}) * 1.1);
+  const [h, p] = duel('cone', {}, 1.6, { perks: { mag: 1 } }); assert.equal(p.gun.ammo, TOOLS.rivet.mag + 1); assert.equal(h.mag(p), p.gun.ammo);
+});
+
+test('they come back for what you saved, and take its help away when it falls', () => {
+  const w = War.newWar(world, 5); let i = -1;
+  for (let n = 0; n < 14 && i < 0; n++) { const [a, b] = claimed(w).filter((k) => !w.areas[k].again); night(w, n % 2 ? a : b ?? a, { saved: n % 3 !== 0, out: true }); i = w.areas.findIndex((a2) => a2.again); }
+  assert.ok(i >= 0, 'a saved district is claimed again'); assert.equal(w.areas[i].state, 'claimed'); assert.ok(isHeld(w.areas[i])); const key = Object.keys(giftOf(i).adds)[0]; assert.ok(gifts(w)[key]);
+  const kept = JSON.parse(JSON.stringify(w)); night(kept, i, { saved: true, out: true }); assert.equal(kept.areas[i].state, 'saved'); assert.ok(!kept.areas[i].again);
+  const rep = night(w, i, { saved: false, out: true }); assert.equal(w.areas[i].state, 'lost'); assert.deepEqual(rep.ended, [i]); assert.ok(!gifts(w)[key]);
 });

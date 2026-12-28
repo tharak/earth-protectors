@@ -10,10 +10,10 @@ const angleTo = (a, b) => Math.atan2(b.z - a.z, b.x - a.x);
 export class Hunt {
   /**
    * crew: [{ name, suit, hand: { id, mk }, gun: { id, mk }, gadgets: { medkit: 1 }, hp, bag, bot }], the first one is you.
-   * perks: { winch, line } from the depot.
+   * perks: what the depot and your districts add, see gifts.js.
    */
   constructor(city, { seed = 1, threat = 1, boss = 'tram', crew, perks = {} }) {
-    Object.assign(this, { city, threat, perks, r: rng(seed), time: 0, clock: HUNT.time + (threat - 1) * 6, phase: 'hunt', saved: false, result: null, events: [], ids: 1 });
+    Object.assign(this, { city, threat, perks, r: rng(seed), time: 0, clock: HUNT.time + (threat - 1) * 6 + (perks.clock || 0), phase: 'hunt', saved: false, result: null, events: [], ids: 1 });
     this.foes = []; this.shots = []; this.marks = []; this.rings = []; this.drops = []; this.floods = []; this.caches = []; this.discs = [];
     this.kills = 0; this.surgeIn = 6; this.fieldIn = 0; this.bossKind = boss; this.bossDone = false;
     const start = city.spot(this.r, 3, (p, slack) => Math.hypot(p.x, p.z) < 60 + slack * 90);
@@ -29,13 +29,15 @@ export class Hunt {
       hand: { mk: 1, ...(c.hand || { id: 'gloves' }) }, gun: { mk: 1, ...(c.gun || { id: 'rivet' }) }, landed: 0, signal: 0, armed: false, meter: 0,
       gadgets: { ...c.gadgets }, bag: [], room: c.bag || BAG, kills: 0,
     };
-    p.gun.ammo = TOOLS[p.gun.id].mag; p.hp = p.maxHp; this.city.push(p, p.r);
+    p.gun.ammo = this.mag(p); p.hp = p.maxHp; this.city.push(p, p.r);
     return p;
   }
   tell(type, data = {}) { this.events.push({ type, ...data }); }
   /** What a player strikes with right now. */
   weapon(p) { return p.armed ? SIGNALS[p.suit] : TOOLS[p.hand.id]; }
-  signalAt() { return SIGNAL_AT - (this.perks.line || 0); }
+  signalAt() { return Math.max(1, SIGNAL_AT - (this.perks.line || 0)); }
+  mag(p) { return TOOLS[p.gun.id].mag + (this.perks.mag || 0); }
+  fill(p, n) { p.meter = Math.min(100, p.meter + n * (1 + (this.perks.meter || 0))); }
 
   // ---- who lives here tonight
 
@@ -151,9 +153,9 @@ export class Hunt {
     if (q.finisher) this.finisher(p);
     this.action(p, mx, mz, ml);
     const a = p.act, held = q.guard && !a;
-    if (held) { if (!p.guard && p.again <= 0) { p.parry = GUARD.parry * (p.suit === 'caution' ? 1.5 : 1); p.again = GUARD.again; } p.guard += STEP; } else p.guard = 0;
+    if (held) { if (!p.guard && p.again <= 0) { p.parry = GUARD.parry * (p.suit === 'caution' ? 1.5 : 1) * (1 + (this.perks.parry || 0)); p.again = GUARD.again; } p.guard += STEP; } else p.guard = 0;
     if (!a) {
-      const s = suit.speed * (held ? 0.42 : foe && d < 8 ? 0.8 : 1.25), k = 1 - Math.exp(-14 * STEP); p.vx = lerp(p.vx, mx * s, k); p.vz = lerp(p.vz, mz * s, k);
+      const s = suit.speed * (1 + (this.perks.speed || 0)) * (held ? 0.42 : foe && d < 8 ? 0.8 : 1.25), k = 1 - Math.exp(-14 * STEP); p.vx = lerp(p.vx, mx * s, k); p.vz = lerp(p.vz, mz * s, k);
       if (foe) p.yaw = turn(p.yaw, angleTo(p, foe), 16 * STEP); else if (ml > 0.1) p.yaw = turn(p.yaw, Math.atan2(mz, mx), 13 * STEP); else if (held && q.yaw !== null) p.yaw = turn(p.yaw, q.yaw, 13 * STEP);
     }
     p.x += p.vx * STEP; p.z += p.vz * STEP; this.city.push(p, p.r);
@@ -185,7 +187,7 @@ export class Hunt {
         if (a.t < a.hit) { if (foe) p.yaw = turn(p.yaw, angleTo(p, foe), 14 * STEP); const gap = foe ? dist(foe, p) - foe.r - 0.75 : 9, go = gap > 0 ? Math.min(a.move.step / a.hit, gap / Math.max(STEP, a.hit - a.t)) : 0; p.vx = Math.cos(p.yaw) * go; p.vz = Math.sin(p.yaw) * go; } else { p.vx *= 0.82; p.vz *= 0.82; }
         if (!a.done && a.t >= a.hit) { a.done = true; this.swing(p, a); }
       } else { p.vx *= 0.84; p.vz *= 0.84; if (a.kind === 'shoot' && !a.done && a.t >= 0.09) { a.done = true; this.fire(p); } if (a.kind === 'finish') this.finishing(p, a); }
-      if (a.t >= a.end) { if (a.kind === 'dodge') p.late = 0.3; p.act = a = null; }
+      if (a.t >= a.end) { if (a.kind === 'dodge') p.late = 0.3 + (this.perks.late || 0); p.act = a = null; }
     }
     const loose = !a || (a.move && (a.done ? a.t > a.hit + 0.07 : a.t < a.hit * 0.5)) || (a.kind === 'shoot' && a.done);
     if (p.queue === 'dodge' && loose) {
@@ -200,7 +202,7 @@ export class Hunt {
   }
 
   swing(p, a) {
-    const W = this.weapon(p), m = a.move, k = markDamage(p.hand.mk) * (p.bot ? 0.7 : 1), strong = m.heavy ? W.heavy || 1 : 1, dmg = W.dmg * m.dmg * k * strong, sway = W.sway * m.sway * strong * (p.bot ? 0.8 : 1);
+    const W = this.weapon(p), m = a.move, k = markDamage(p.hand.mk) * (p.bot ? 0.7 : 1), strong = m.heavy ? W.heavy || 1 : 1, dmg = W.dmg * m.dmg * k * strong * (1 + (this.perks.hand || 0) + (m.heavy ? this.perks.heavy || 0 : 0)), sway = W.sway * m.sway * strong * (p.bot ? 0.8 : 1);
     if (W.throws && a.kind === 'heavy') { this.discs.push({ x: p.x, z: p.z, yaw: p.yaw, t: 0, far: W.throws, by: p, dmg: dmg * 0.62, sway: sway * 0.6, hit: new Set(), back: false }); this.tell('throw', { id: p.id, x: p.x, z: p.z }); return; }
     let any = false;
     for (const e of this.foes) {
@@ -212,7 +214,7 @@ export class Hunt {
     if (any) this.landed(p, m.heavy ? 8 : 4);
   }
   /** A strike went home: that loads the gun, and once you are armed it fills the bar. */
-  landed(p, n) { if (p.armed) p.meter = Math.min(100, p.meter + n); const T = TOOLS[p.gun.id]; if (p.gun.ammo < T.mag && ++p.landed >= LOAD_AFTER) { p.landed = 0; p.gun.ammo++; this.tell('loaded', { id: p.id }); } }
+  landed(p, n) { if (p.armed) this.fill(p, n); if (p.gun.ammo < this.mag(p) && ++p.landed >= LOAD_AFTER) { p.landed = 0; p.gun.ammo++; this.tell('loaded', { id: p.id }); } }
 
   fire(p) {
     const T = TOOLS[p.gun.id], foe = p.foe; p.gun.ammo--;
@@ -262,18 +264,18 @@ export class Hunt {
   strike(p, dmg, e, { red = false, shot = false, x = e.x, z = e.z, sway = 38 } = {}) {
     if (p.state !== 'up') return 'miss';
     if (p.act?.kind === 'dodge' && p.safe > 0) {
-      if (!p.act.slip) { p.act.slip = true; if (p.armed) p.meter = Math.min(100, p.meter + 8); if (p.suit === 'detour' && !shot && !HERMITS[e.kind].boss) this.halt(e, 0.95); this.tell('slip', { id: p.id, x: p.x, z: p.z }); }
+      if (!p.act.slip) { p.act.slip = true; if (p.armed) this.fill(p, 8); if (p.suit === 'detour' && !shot && !HERMITS[e.kind].boss) this.halt(e, 0.95); this.tell('slip', { id: p.id, x: p.x, z: p.z }); }
       return 'slip';
     }
     if (p.safe > 0) return 'miss';
     if (!red && p.guard > 0 && Math.abs(angleDiff(p.yaw, Math.atan2(z - p.z, x - p.x))) < 1.4) {
       if (p.parry > 0) {
-        p.safe = 0.14; p.again = 0; p.brace = Math.min(100, p.brace + 25); if (p.armed) p.meter = Math.min(100, p.meter + 12);
+        p.safe = 0.14; p.again = 0; p.brace = Math.min(100, p.brace + 25); if (p.armed) this.fill(p, 12);
         this.tell('parry', { id: p.id, x: (p.x + x) / 2, z: (p.z + z) / 2 });
         if (!shot) { if (!this.tilt(e, sway) && !HERMITS[e.kind].boss) this.halt(e, 0.8); }
         return 'parry';
       }
-      p.brace -= dmg * GUARD.cost * (p.suit === 'stop' ? 0.5 : 1); p.braceWait = 0.9; p.hp = Math.max(1, p.hp - dmg * GUARD.chip); p.vx -= Math.cos(p.yaw) * 4; p.vz -= Math.sin(p.yaw) * 4;
+      p.brace -= dmg * GUARD.cost * (p.suit === 'stop' ? 0.5 : 1) * (1 - (this.perks.brace || 0)); p.braceWait = 0.9; p.hp = Math.max(1, p.hp - dmg * GUARD.chip); p.vx -= Math.cos(p.yaw) * 4; p.vz -= Math.sin(p.yaw) * 4;
       if (p.brace <= 0) { p.brace = 55; p.act = { kind: 'broken', t: 0, end: 0.95 }; p.queue = null; this.tell('broken', { id: p.id, x: p.x, z: p.z }); } else this.tell('block', { id: p.id, x: p.x, z: p.z });
       return 'block';
     }
@@ -468,7 +470,7 @@ export class Hunt {
       return d.t < 150;
     });
     for (const c of this.caches) if (!c.open) for (const p of this.players) if (p.state === 'up' && dist(c, p) < 1.9) {
-      c.open = true; for (const o of this.players) o.gun.ammo = TOOLS[o.gun.id].mag;
+      c.open = true; for (const o of this.players) o.gun.ammo = this.mag(o);
       this.drops.push({ id: this.ids++, kind: 'heal', x: c.x + 1, z: c.z, t: 0 }, { id: this.ids++, kind: 'core', of: 'cache', worth: Math.round(this.r.range(22, 45) * (1 + this.threat * 0.07)), x: c.x - 1, z: c.z, t: 0 });
       this.tell('cache', { x: c.x, z: c.z }); break;
     }

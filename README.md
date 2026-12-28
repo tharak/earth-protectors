@@ -45,9 +45,14 @@ to come along and take on their own opponents.
 
 24 areas, each fought over on the real street plan of one place in it: Shibuya, Leicester Square, São Bento, San Marco,
 Galata and so on. Three claims are open at a time, and a fourth comes every third night. You can answer one a night; a claim
-nobody answers falls after three. Saved areas stay saved, lost ones can be taken back but are harder, and they make their
+nobody answers falls after three. Lost areas can be taken back but are harder, and they make their
 neighbours worse. Twelve lost areas and the world is theirs. When every area is
 decided and fewer than twelve are lost, you have won.
+
+**Every district helps you in its own way** for as long as it is yours: the lamplighters of Paris give you more time to
+parry, the bazaar of Istanbul sells tools for less, the couriers of São Paulo bring first aid every night. No two are alike.
+From the fifth night the Hermits also come back for districts you saved, if they hold one next door. The help goes on until
+the district falls, and ends that night. `src/gifts.js` has all 24.
 
 ## Controls
 

@@ -102,3 +102,6 @@ nav button[aria-pressed=true] { background: var(--white); color: var(--sign2); }
 @media (prefers-reduced-motion: reduce) { #clock.late, #meter.full, #foesway.open i, .ready #pads [data-do=finisher] { animation: none; } }
 .touch #gadgets .none { display: none; }
 @media (max-height: 520px) { .touch #pads [data-do=lift] { right: 216px; bottom: 82px; } .touch #toolname { display: none; } .touch #kit { top: 80px; } .touch #news { bottom: 6px; } }
+
+.gift { padding: 9px 12px; border-radius: 8px; background: rgba(0, 0, 0, .22); border-left: 5px solid #ffc21a; } .gift b, .gift small { display: block; } .gift small { opacity: .8; margin-top: 3px; } .gift.on { border-color: #12a765; } .gift.off { border-color: #f0522c; }
+.sheet .gift { margin: 12px 0; } .item.risk { outline: 3px solid #f0522c; }
